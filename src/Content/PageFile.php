@@ -56,7 +56,7 @@ final class PageFile
     /** Whether any `page:slug#anchor` link is in the file. */
     public function hasAnchorLinks(): bool
     {
-        return (bool) preg_grep('/\shref\s*=\s*["\']page:[^"\'#]*#/i',$this->strings());
+        return (bool) preg_grep('/\shref\s*=\s*["\']page:[^"\'#]*#/i', $this->strings());
     }
 
     /** @return list<string> */

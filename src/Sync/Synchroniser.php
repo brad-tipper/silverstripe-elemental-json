@@ -123,10 +123,10 @@ class Synchroniser
         if ($dryRun) {
             $this->say(($creating ? 'would create ' : 'would update ') . $file->slug);
             if ($creating) {
-            $report->created[] = $file->slug;
-        } else {
-            $report->updated[] = $file->slug;
-        }
+                $report->created[] = $file->slug;
+            } else {
+                $report->updated[] = $file->slug;
+            }
             return;
         }
 
