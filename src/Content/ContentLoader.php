@@ -8,52 +8,63 @@ use Symfony\Component\Yaml\Exception\ParseException;
 use Symfony\Component\Yaml\Yaml;
 
 /**
- * Finds and validates the page files under `<content_dir>/pages`. A file's path is its slug
- * (`pages/help/billing.yml` is `help/billing`; `index` means the folder itself, and a root `index` is `home`),
- * unless the file sets `slug:`.
+ * Finds and validates the page files of the configured collections. A file's path inside its collection folder is its
+ * slug, below the collection's `holder` if it has one (`index` means the folder itself; without a holder a root
+ * `index` is `home`), unless the file sets `slug:`.
  */
 class ContentLoader
 {
     private const PAGE_KEYS = ['slug', 'create', 'class', 'title', 'menu_title', 'meta_description', 'show_in_menus', 'show_in_search', 'blocks'];
 
-    /** @return list<PageFile> */
-    public function load(?string $pagesDir = null): array
+    /**
+     * Every page file of every collection, parents before their children. A missing folder contributes nothing.
+     *
+     * @param array<string, Collection> $collections
+     * @return list<PageFile>
+     */
+    public function load(array $collections, string $contentDir): array
     {
-        $pagesDir ??= ElementalJson::pagesDir();
-        if (!is_dir($pagesDir)) {
-            return [];
-        }
-        $files = [];
-        $iterator = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($pagesDir, \FilesystemIterator::SKIP_DOTS));
-        foreach ($iterator as $file) {
-            if ($file->isFile() && in_array(strtolower($file->getExtension()), ['json', 'yml', 'yaml'], true)) {
-                $files[] = $file->getPathname();
-            }
-        }
-        sort($files);
-
         $pages = [];
         $seen = [];
-        foreach ($files as $path) {
-            $page = $this->loadFile($path, $pagesDir);
-            if (isset($seen[$page->slug])) {
-                throw new ContentException("Two files configure the page '{$page->slug}': {$seen[$page->slug]} and {$page->relativePath}.");
+        foreach ($collections as $collection) {
+            $dir = rtrim($contentDir, '/\\') . '/' . $collection->dir;
+            if (!is_dir($dir)) {
+                continue;
             }
-            $seen[$page->slug] = $page->relativePath;
-            $pages[] = $page;
+            $files = [];
+            $iterator = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS));
+            foreach ($iterator as $file) {
+                if ($file->isFile() && in_array(strtolower($file->getExtension()), ['json', 'yml', 'yaml'], true)) {
+                    $files[] = $file->getPathname();
+                }
+            }
+            sort($files);
+
+            foreach ($files as $path) {
+                $page = $this->loadFile($path, $contentDir, $collection);
+                if (isset($seen[$page->slug])) {
+                    throw new ContentException("Two files configure the page '{$page->slug}': {$seen[$page->slug]} and {$page->relativePath}.");
+                }
+                $seen[$page->slug] = $page->relativePath;
+                $pages[] = $page;
+            }
         }
+        // A parent's own file must create it (with its class) before a child needs it.
+        usort($pages, static fn (PageFile $a, PageFile $b) => substr_count($a->slug, '/') <=> substr_count($b->slug, '/'));
         return $pages;
     }
 
-    public function loadFile(string $path, string $pagesDir): PageFile
+    public function loadFile(string $path, string $contentDir, Collection $collection): PageFile
     {
         $normalised = str_replace('\\', '/', $path);
-        $pagesRoot = rtrim(str_replace('\\', '/', $pagesDir), '/');
-        $contentRoot = dirname($pagesRoot);
+        $contentRoot = rtrim(str_replace('\\', '/', $contentDir), '/');
         $relative = ltrim(substr($normalised, strlen($contentRoot)), '/');
-        $relativeToPages = ltrim(substr($normalised, strlen($pagesRoot)), '/');
+        $inCollection = ltrim(substr($relative, strlen($collection->dir)), '/');
         $raw = (string) file_get_contents($path);
         $data = $this->parse($raw, strtolower(pathinfo($path, PATHINFO_EXTENSION)), $relative);
+        if ($collection->class !== null) {
+            $data += ['class' => $collection->class];
+        }
 
         $unknown = array_diff(array_keys($data), self::PAGE_KEYS);
         if ($unknown) {
@@ -76,8 +87,17 @@ class ContentLoader
             $ids[$block['id']] = true;
         }
 
-        $slug = isset($data['slug']) ? (string) $data['slug'] : $this->slugFromPath($relativeToPages);
+        $slug = isset($data['slug']) ? (string) $data['slug'] : $this->slugFromPath($inCollection, $collection->holder);
         return new PageFile($path, $relative, self::normaliseSlug($slug, $relative), $data, sha1($raw));
+    }
+
+    /** The contents of one page file, without the checks a sync makes. @return array<string, mixed> */
+    public function read(string $path): array
+    {
+        if (!is_file($path)) {
+            throw new ContentException("$path does not exist.");
+        }
+        return $this->parse((string) file_get_contents($path), strtolower(pathinfo($path, PATHINFO_EXTENSION)), $path);
     }
 
     public static function normaliseSlug(string $slug, string $where = ''): string
@@ -90,11 +110,12 @@ class ContentLoader
         return $slug;
     }
 
-    private function slugFromPath(string $relativeToPages): string
+    private function slugFromPath(string $inCollection, ?string $holder): string
     {
-        $withoutExt = (string) preg_replace('/\.(json|ya?ml)$/i', '', $relativeToPages);
+        $withoutExt = (string) preg_replace('/\.(json|ya?ml)$/i', '', $inCollection);
         $withoutExt = (string) preg_replace('#(^|/)index$#', '', $withoutExt);
-        return $withoutExt === '' ? 'home' : $withoutExt;
+        $slug = trim($holder . '/' . $withoutExt, '/');
+        return $slug === '' ? 'home' : $slug;
     }
 
     /** @return array<string, mixed> */

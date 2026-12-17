@@ -2,6 +2,7 @@
 
 namespace BradTipper\ElementalJson;
 
+use BradTipper\ElementalJson\Content\Collection;
 use SilverStripe\Control\Director;
 use SilverStripe\Core\Config\Configurable;
 
@@ -12,6 +13,9 @@ final class ElementalJson
 
     /** Bump when the sync output changes for the same files, so every page re-syncs once. */
     public const FORMAT_VERSION = '1';
+
+    /** @var array<string, array<string, mixed>> */
+    private static array $collections = [];
 
     private static string $content_dir = 'app/content';
 
@@ -29,9 +33,16 @@ final class ElementalJson
         return rtrim(Director::baseFolder(), '/\\') . '/' . trim((string) self::config()->get('content_dir'), '/\\');
     }
 
-    public static function pagesDir(): string
+    /** @return array<string, Collection> */
+    public static function collections(): array
     {
-        return self::contentDir() . '/pages';
+        $collections = [];
+        foreach ((array) self::config()->get('collections') as $name => $settings) {
+            if ($settings) {
+                $collections[$name] = Collection::fromConfig((string) $name, (array) $settings);
+            }
+        }
+        return $collections;
     }
 
     public static function assetsDir(): string

@@ -17,7 +17,9 @@ SilverStripe\Dev\Command\DbBuild:
   extensions:
     - BradTipper\ElementalJson\Extensions\SyncOnBuildExtension
 BradTipper\ElementalJson\ElementalJson:
-  # Relative to the project root. Page files live in <content_dir>/pages, assets in <content_dir>/assets.
+  # Required: nothing syncs until the project lists its folders. name => {dir, holder, class}. See the README.
+  collections: {}
+  # Relative to the project root. Collection folders and the shared assets folder live here.
   content_dir: app/content
   # Media library folder that committed assets are imported into (read-only in the CMS).
   asset_folder: Managed
