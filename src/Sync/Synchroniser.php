@@ -45,7 +45,13 @@ class Synchroniser
     {
         $report = new SyncReport();
         try {
-            $files = (new ContentLoader())->load();
+            $collections = ElementalJson::collections();
+            if (!$collections) {
+                // Nothing is synced, and nothing released: a missing config must not look like "every file was removed".
+                $this->say('<comment>Elemental JSON: no collections configured, nothing to sync</comment>');
+                return $report;
+            }
+            $files = (new ContentLoader())->load($collections, ElementalJson::contentDir());
         } catch (ContentException $e) {
             $report->errors['(content)'] = $e->getMessage();
             $this->say('<error>' . $e->getMessage() . '</error>');
@@ -109,6 +115,7 @@ class Synchroniser
 
     private function syncPage(PageFile $file, bool $dryRun, bool $force, SyncReport $report, bool $quiet = false): void
     {
+        $this->assets->forRecord($file->relativePath);
         $hash = $this->hashFor($file);
         $page = $this->find($file->slug);
 

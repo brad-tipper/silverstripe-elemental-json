@@ -107,9 +107,8 @@ class ManagedPageExtension extends Extension
             'show_in_search' => 'ShowInSearch',
         ];
         try {
-            $path = ElementalJson::contentDir() . '/' . $owner->ManagedSource;
-            $data = (new ContentLoader())->loadFile($path, ElementalJson::pagesDir())->data;
-        } catch (Throwable $e) {
+            $data = (new ContentLoader())->read(ElementalJson::contentDir() . '/' . $owner->ManagedSource);
+        } catch (\Throwable) {
             return array_values($map);
         }
         return array_values(array_intersect_key($map, $data));

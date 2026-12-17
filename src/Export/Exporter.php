@@ -2,7 +2,9 @@
 
 namespace BradTipper\ElementalJson\Export;
 
+use BradTipper\ElementalJson\Content\Collection;
 use BradTipper\ElementalJson\Content\HtmlRefs;
+use BradTipper\ElementalJson\ContentException;
 use BradTipper\ElementalJson\ElementalJson;
 use BradTipper\ElementalJson\Sync\TypeResolver;
 use SilverStripe\Assets\File;
@@ -33,8 +35,12 @@ class Exporter
     /** @return int number of page files written */
     public function export(bool $overwrite = false): int
     {
+        $collections = ElementalJson::collections();
+        if (!$collections) {
+            throw new ContentException('Configure at least one collection to export into (see the README).');
+        }
         $written = 0;
-        Versioned::withVersionedMode(function () use ($overwrite, &$written): void {
+        Versioned::withVersionedMode(function () use ($collections, $overwrite, &$written): void {
             Versioned::set_stage(Versioned::LIVE);
             $class = (string) ElementalJson::config()->get('page_class');
             foreach ($class::get()->filter('ClassName', $class)->sort('ParentID, Sort') as $page) {
@@ -43,8 +49,12 @@ class Exporter
                     continue;
                 }
                 $slug = $this->slugOf($page);
-                $relative = ($slug === 'home' ? 'index' : $slug) . '.yml';
-                $path = ElementalJson::pagesDir() . '/' . $relative;
+                $relative = $this->pathFor($slug, $collections);
+                if ($relative === null) {
+                    $this->say("skipped $slug (no collection covers it)");
+                    continue;
+                }
+                $path = ElementalJson::contentDir() . '/' . $relative;
                 if (is_file($path) && !$overwrite) {
                     $this->say("kept $relative (exists)");
                     continue;
@@ -53,20 +63,38 @@ class Exporter
                     mkdir(dirname($path), 0777, true);
                 }
                 file_put_contents($path, $this->dump($this->pageData($page, $slug, $area)));
-                $this->say("wrote pages/$relative");
+                $this->say("wrote $relative");
                 $written++;
             }
         });
         return $written;
     }
 
+    /**
+     * The file for a slug, in the collection with the closest holder above it.
+     *
+     * @param array<string, Collection> $collections
+     */
+    private function pathFor(string $slug, array $collections): ?string
+    {
+        $best = null;
+        $depth = -1;
+        foreach ($collections as $collection) {
+            $holder = (string) $collection->holder;
+            $covers = $holder === '' || $slug === $holder || str_starts_with($slug, "$holder/");
+            if ($covers && strlen($holder) > $depth) {
+                $depth = strlen($holder);
+                $rest = $holder === '' ? ($slug === 'home' ? '' : $slug) : ltrim(substr($slug, strlen($holder)), '/');
+                $best = $collection->dir . '/' . ($rest === '' ? 'index' : $rest) . '.yml';
+            }
+        }
+        return $best;
+    }
+
     /** @return array<string, mixed> */
     private function pageData(SiteTree $page, string $slug, $area): array
     {
         $data = ['title' => $page->Title];
-        if ($slug !== 'home' && !str_contains($slug, '/')) {
-            // The slug comes from the file name; nothing to add.
-        }
         if ($page->MenuTitle && $page->MenuTitle !== $page->Title) {
             $data['menu_title'] = $page->MenuTitle;
         }

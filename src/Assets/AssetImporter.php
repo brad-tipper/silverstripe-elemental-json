@@ -10,14 +10,23 @@ use SilverStripe\Assets\Storage\AssetStore;
 use SilverStripe\Core\Injector\Injector;
 
 /**
- * Imports files committed under `<content_dir>/assets` into the media library, in a read-only managed folder.
- * Only committed files are supported: a reference is `@images/hero.png`, relative to the assets directory.
+ * Imports committed files into the media library, in a read-only managed folder. `@hero.png` is looked up in the
+ * folder named after the record file (`about.yml` => `about/`), then under `<content_dir>/assets`.
  * Re-running is idempotent: a file is matched by its path, replaced only when its content hash changed.
  */
 class AssetImporter
 {
     /** @var array<string, File> */
     private array $imported = [];
+
+    /** @var string|null folder beside the record file being synced, relative to the content directory */
+    private ?string $recordFolder = null;
+
+    /** `@refs` now resolve against this record file's own folder first: `work/a.yml` looks in `work/a/`. */
+    public function forRecord(string $relativePath): void
+    {
+        $this->recordFolder = (string) preg_replace('/\.(json|ya?ml)$/i', '', $relativePath);
+    }
 
     /** sha1 of the committed file; throws if it does not exist. Does not touch the media library. */
     public function hashOf(string $ref): string
@@ -64,17 +73,36 @@ class AssetImporter
         return $this->imported[$relative] = $file;
     }
 
-    /** @return array{0: string, 1: string} absolute path and path relative to the assets directory */
+    /**
+     * A ref is looked up beside the record file first, then in the shared assets folder.
+     *
+     * @return array{0: string, 1: string} absolute path, and the path that identifies it in the media library
+     */
     private function resolve(string $ref): array
     {
-        $relative = ltrim(substr($ref, 1), '/');
-        $root = realpath(ElementalJson::assetsDir());
-        $absolute = $root ? realpath($root . '/' . $relative) : false;
-        $inside = $absolute && str_starts_with(str_replace('\\', '/', $absolute), rtrim(str_replace('\\', '/', $root), '/') . '/');
-        if (!$ref || $ref[0] !== '@' || !$inside || !is_file($absolute)) {
-            throw new ContentException("Asset '$ref' not found. Assets must be committed under " . ElementalJson::config()->get('content_dir') . '/assets and referenced as @path/to/file.');
+        $name = ltrim(substr($ref, 1), '/');
+        $content = ElementalJson::config()->get('content_dir');
+        $local = $this->recordFolder === null ? null : $this->within(ElementalJson::contentDir() . '/' . $this->recordFolder, $name);
+        $relative = $local ? $this->recordFolder . '/' . $name : $name;
+        $shared = $this->within(ElementalJson::assetsDir(), $relative);
+        if ($local && $shared) {
+            throw new ContentException("Asset '$ref' is ambiguous: it is in both $content/{$this->recordFolder} and $content/assets.");
+        }
+        $absolute = $local ?: $shared;
+        if (!$ref || $ref[0] !== '@' || !$absolute) {
+            $beside = $this->recordFolder === null ? '' : "$content/{$this->recordFolder}/ or ";
+            throw new ContentException("Asset '$ref' not found. Commit it under $beside$content/assets/ and reference it as @path/to/file.");
         }
         return [$absolute, str_replace('\\', '/', $relative)];
+    }
+
+    /** The real path of a file inside a folder, or null if there is none (or it points outside the folder). */
+    private function within(string $folder, string $name): ?string
+    {
+        $root = realpath($folder);
+        $absolute = $root ? realpath($root . '/' . $name) : false;
+        $inside = $absolute && str_starts_with(str_replace('\\', '/', $absolute), rtrim(str_replace('\\', '/', $root), '/') . '/');
+        return $inside && is_file($absolute) ? $absolute : null;
     }
 
     /** Mark every folder in the chain as managed, so the CMS leaves them read-only. */

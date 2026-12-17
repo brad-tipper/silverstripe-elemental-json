@@ -2,12 +2,31 @@
 
 Configure a page's Elemental blocks from JSON or YAML files committed with the code, alongside pages that are edited in the CMS as normal.
 
-- A file's **path is the page's slug**; nested folders are nested pages.
+- You list the content folders in config. A file's **path inside its folder is the page's slug**, below that folder's `holder` page; nested folders are nested pages.
 - Blocks are **created and updated on `dev/build`** (every deploy runs it), or with `sake tasks:elemental-json-sync`.
 - A matched page shows a notice in the CMS and its **block editor is hidden**. The file owns the whole block area.
-- Assets are **only files committed next to the content**, imported into a read-only `Managed` folder in the media library.
+- Assets are **only committed files** (beside the page file, or in the shared assets folder), imported into a read-only `Managed` folder in the media library.
 - **Form submissions are never deleted by a sync.**
 - `sake tasks:elemental-json-export` writes an existing CMS site out as these files (and copies its images), and the first sync **adopts** the existing blocks in place rather than recreating them.
+
+## Collections (required)
+
+Nothing syncs until the project lists its folders:
+
+```yaml
+BradTipper\ElementalJson\ElementalJson:
+  collections:
+    pages:  {dir: pages}                                        # app/content/pages  -> /
+    guides: {dir: guides, holder: help/guides, class: GuidePage}  # app/content/guides -> /help/guides/...
+```
+
+| Key | Default | |
+| --- | --- | --- |
+| `dir` | the collection name | folder under `content_dir` |
+| `holder` | top of the site | slug of the page the files hang off |
+| `class` | `page_class` | class for files that do not set `class:` |
+
+Missing parent pages are created when a file has `create: true`. A folder can share `app/content` with [silverstripe-dataobject-json](https://github.com/brad-tipper/silverstripe-dataobject-json): give each module its own folders.
 
 ## Layout
 
@@ -15,14 +34,18 @@ Configure a page's Elemental blocks from JSON or YAML files committed with the c
 app/content/
   pages/
     index.yml            -> /            (slug "home")
-    pricing.yml          -> /pricing
-    help/index.yml       -> /help
-    help/billing.json    -> /help/billing
-  assets/
-    images/hero.png      -> referenced as @images/hero.png
+    about.yml            -> /about
+    about/
+      portrait.jpg       referenced from about.yml as @portrait.jpg
+      team.yml           -> /about/team
+  guides/
+    index.yml            -> /help/guides
+    billing.json         -> /help/guides/billing
+  assets/                any structure you like, for shared files
+    icons/arrow.svg      referenced from any file as @icons/arrow.svg
 ```
 
-`.json`, `.yml` and `.yaml` all work, with the same schema. The folder is `content_dir` in `_config/elemental-json.yml`.
+`.json`, `.yml` and `.yaml` all work, with the same schema.
 
 ## A page file
 
@@ -51,7 +74,7 @@ Anything that is not a field or relation on the block is an error that names the
 
 ## Forms (Elemental UserForms)
 
-With `dnadesign/silverstripe-elemental-userforms` a form block can be configured too. **List `fields` before `recipients`.**
+With `dnadesign/silverstripe-elemental-userforms` a form block can be configured too. **List `fields` before `email_recipients`.**
 
 ```yaml
   - id: contact
@@ -64,7 +87,7 @@ With `dnadesign/silverstripe-elemental-userforms` a form block can be configured
       - {type: email, name: email, title: Email, required: true}
       - {type: dropdown, name: topic, title: Topic, options: [{title: General, value: general}, {title: Bug, value: bug}]}
       - {type: text, name: message, title: Message, rows: 5}
-    recipients:
+    email_recipients:
       - {email_address: support@example.com, email_subject: New enquiry, email_from: no-reply@example.com}
       - {send_email_to_field: email, email_subject: We got your message, email_from: support@example.com}   # copy to the submitter
 ```
@@ -78,11 +101,13 @@ Submissions are protected:
 
 ## Assets
 
-Only committed files. Reference them as `@path/inside/assets`:
+Only committed files, referenced as `@path`:
 
-- they are imported into the media library under `Managed/<same folders>` (setting `asset_folder`), published, and made **read-only** in the CMS;
+- the path is looked up in the folder named after the page file first (`about.yml` -> `about/`), then in `content_dir/assets`. A ref that matches both is an error;
+- they are imported into the media library under `asset_folder` (`Managed/pages/about/portrait.jpg`, `Managed/icons/arrow.svg`), published, and **read-only** in the CMS while the committed file exists;
 - a file is matched by its path and only replaced when its content changes, so re-syncs never duplicate;
-- a missing file or a path outside `assets/` is an error.
+- once a file is removed from the repository, its imported copy stays and can be deleted in the CMS;
+- a missing file, or a path outside those folders, is an error.
 
 ## Rich text (HTML fields)
 
@@ -91,7 +116,7 @@ Only committed files. Reference them as `@path/inside/assets`:
 ```yaml
     content: |-
       <h2>Your dashboard</h2>
-      <p><img src="@help/dashboard.png" alt="The dashboard" width="600"></p>
+      <p><img src="@dashboard.png" alt="The dashboard" width="600"></p>
       <p><a href="@help/guide.pdf">Download the guide</a> or read about <a href="page:help/billing#refunds">refunds</a>.</p>
 ```
 
@@ -125,7 +150,8 @@ An invalid file in live is logged and that page keeps its current content, so a 
 
 | Key | Default | |
 | --- | --- | --- |
-| `content_dir` | `app/content` | folder with `pages/` and `assets/` |
+| `collections` | `{}` | see above |
+| `content_dir` | `app/content` | folder holding the collection folders and `assets/` |
 | `asset_folder` | `Managed` | media library folder for imported assets |
 | `page_class` | `Page` | class for pages a file creates |
 | `publish` | `true` | publish pages (and blocks) after syncing, if the page is already published or new |

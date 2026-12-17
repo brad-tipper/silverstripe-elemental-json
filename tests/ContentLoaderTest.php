@@ -2,6 +2,7 @@
 
 namespace BradTipper\ElementalJson\Tests;
 
+use BradTipper\ElementalJson\Content\Collection;
 use BradTipper\ElementalJson\Content\ContentLoader;
 use BradTipper\ElementalJson\ContentException;
 use PHPUnit\Framework\TestCase;
@@ -26,6 +27,36 @@ class ContentLoaderTest extends TestCase
         rmdir($this->dir);
     }
 
+    /** @return list<\BradTipper\ElementalJson\Content\PageFile> */
+    private function load(?Collection ...$collections): array
+    {
+        return (new ContentLoader())->load($collections ?: [new Collection('pages', 'pages')], $this->dir);
+    }
+
+    public function testHolderPrefixesSlugsAndParentsComeFirst(): void
+    {
+        mkdir($this->dir . '/guides');
+        file_put_contents($this->dir . '/guides/index.yml', "blocks: []\n");
+        file_put_contents($this->dir . '/guides/start.yml', "blocks: []\n");
+        $this->write('a.yml', "blocks: []\n");
+
+        $pages = $this->load(new Collection('guides', 'guides', 'help/guides', 'GuidePage'), new Collection('pages', 'pages'));
+
+        $this->assertSame(['a', 'help/guides', 'help/guides/start'], array_column($pages, 'slug'));
+        $this->assertSame('guides/start.yml', $pages[2]->relativePath);
+        $this->assertSame('GuidePage', $pages[2]->data['class']);
+    }
+
+    public function testCollectionSettingsAreValidated(): void
+    {
+        $collection = Collection::fromConfig('guides', ['holder' => '/Help/']);
+        $this->assertSame('guides', $collection->dir);
+        $this->assertSame('help', $collection->holder);
+
+        $this->expectException(ContentException::class);
+        Collection::fromConfig('assets', []);
+    }
+
     private function write(string $path, string $body): void
     {
         file_put_contents($this->dir . '/pages/' . $path, $body);
@@ -37,7 +68,7 @@ class ContentLoaderTest extends TestCase
         $this->write('help/billing.json', '{"blocks":[{"id":"a","type":"content"}]}');
         $this->write('help/index.yaml', "blocks: []\n");
 
-        $slugs = array_map(static fn ($p) => $p->slug, (new ContentLoader())->load($this->dir . '/pages'));
+        $slugs = array_map(static fn ($p) => $p->slug, $this->load());
 
         $this->assertEqualsCanonicalizing(['home', 'help', 'help/billing'], $slugs);
     }
@@ -46,7 +77,7 @@ class ContentLoaderTest extends TestCase
     {
         $this->write('whatever.yml', "slug: /About/Team/\nblocks: []\n");
 
-        $page = (new ContentLoader())->load($this->dir . '/pages')[0];
+        $page = $this->load()[0];
 
         $this->assertSame('about/team', $page->slug);
     }
@@ -55,7 +86,7 @@ class ContentLoaderTest extends TestCase
     {
         $this->write('a.yml', "blocks:\n  - id: h\n    type: hero\n    media: '@img/a.png'\n    buttons:\n      - {text: x, icon: '@img/b.svg'}\n");
 
-        $page = (new ContentLoader())->load($this->dir . '/pages')[0];
+        $page = $this->load()[0];
 
         $this->assertSame(['@img/a.png', '@img/b.svg'], $page->assetRefs());
     }
@@ -67,7 +98,7 @@ class ContentLoaderTest extends TestCase
 
         $this->expectException(ContentException::class);
         $this->expectExceptionMessageMatches($expected);
-        (new ContentLoader())->load($this->dir . '/pages');
+        $this->load();
     }
 
     public static function badFiles(): array
@@ -90,6 +121,6 @@ class ContentLoaderTest extends TestCase
 
         $this->expectException(ContentException::class);
         $this->expectExceptionMessageMatches("/Two files configure the page 'x'/");
-        (new ContentLoader())->load($this->dir . '/pages');
+        $this->load();
     }
 }
