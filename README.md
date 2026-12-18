@@ -1,3 +1,5 @@
+> **Beta:** this repo is considered beta and should not be used in production.
+
 # silverstripe-elemental-json
 
 Configure a page's Elemental blocks from JSON or YAML files committed with the code, alongside pages that are edited in the CMS as normal.
